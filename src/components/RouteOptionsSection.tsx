@@ -8,6 +8,7 @@ import {
   ChevronUp,
   Clock,
   HelpCircle,
+  Sparkles,
   Square,
   Volume2,
   XCircle,
@@ -44,27 +45,38 @@ function WalkingPersonIcon({ className }: { className?: string }) {
   );
 }
 
-function CardStatusBadge({ status }: { status: NodeStatus }) {
-  if (status === "bisa-dilalui") {
-    return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-[#6BAE8B] bg-[#EAF6EF] px-3 py-1 text-xs font-bold text-[#17593F]">
-        <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-        Bisa dilalui
-      </span>
-    );
-  }
-  if (status === "ada-hambatan") {
-    return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-[#B8924A] bg-[#FBF2DF] px-3 py-1 text-xs font-bold text-[#785313]">
-        <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-        Ada hambatan
-      </span>
-    );
-  }
+function CardStatusBadge({
+  status,
+  colorBlindSafe,
+}: {
+  status: NodeStatus;
+  colorBlindSafe: boolean;
+}) {
+  const meta = STATUS_META[status];
+  const cls = colorBlindSafe
+    ? `${meta.cbBorderClass} ${meta.cbBgClass} ${meta.cbTextClass}`
+    : status === "bisa-dilalui"
+    ? "border-[#6BAE8B] bg-[#EAF6EF] text-[#17593F]"
+    : status === "ada-hambatan"
+    ? "border-[#B8924A] bg-[#FBF2DF] text-[#785313]"
+    : "border-[#D97777] bg-[#FDECEC] text-[#991B1B]";
+
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-[#D97777] bg-[#FDECEC] px-3 py-1 text-xs font-bold text-[#991B1B]">
-      <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
-      Tutup sementara
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold ${cls}`}
+    >
+      {status === "bisa-dilalui" && (
+        <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+      )}
+      {status === "ada-hambatan" && (
+        <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+      )}
+      {status === "tidak-dapat-dilalui" && (
+        <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
+      )}
+      <span>
+        {colorBlindSafe ? `${meta.symbol} ${meta.shortLabel}` : meta.shortLabel}
+      </span>
     </span>
   );
 }
@@ -82,7 +94,6 @@ function getDynamicShortNote(
     return `${closedNode.shortName}: ${closedNode.conditionNote}`;
   }
 
-  // Check if any node changed from its initial default status/note
   const changedBarrier = routeNodes.find((n) => {
     const initial = INITIAL_NODES.find((init) => init.id === n.id);
     return (
@@ -103,21 +114,34 @@ function buildRouteSpeechText(
   status: NodeStatus,
   orderedNodes: CorridorNode[],
   shortNote: string,
-  selectedNeeds: AccessNeedId[]
+  selectedNeeds: AccessNeedId[],
+  simpleMode: boolean
 ): string {
   const segmentCount = Math.max(1, orderedNodes.length - 1);
   const statusLabel = STATUS_META[status].label;
-  const matchedLabels = selectedNeeds
-    .filter((need) => route.features.includes(need))
+
+  const missingLabels = selectedNeeds
+    .filter((need) => !route.features.includes(need))
     .map((need) => ACCESS_NEEDS.find((a) => a.id === need)?.label)
     .filter(Boolean);
 
   const needsSentence =
     selectedNeeds.length > 0
-      ? matchedLabels.length > 0
-        ? `Rute ini memenuhi kebutuhan ${matchedLabels.join(" dan ")}.`
-        : "Perhatian, rute ini belum memenuhi seluruh filter kebutuhan akses yang dipilih."
+      ? missingLabels.length === 0
+        ? "Rute ini memenuhi seluruh kebutuhan aksesibilitas pilihan Anda."
+        : `Perhatian: rute ini belum memiliki fasilitas ${missingLabels.join(" dan ")} secara penuh.`
       : "";
+
+  if (simpleMode) {
+    return [
+      `${route.name}, ${route.viaLabel}.`,
+      `Status: ${statusLabel}. Waktu ${route.durationMinutes} menit, jarak ${route.distanceMeters} meter.`,
+      needsSentence,
+      `Langkah singkat: ${route.simpleSteps.join(" ")}`,
+    ]
+      .filter(Boolean)
+      .join(" ");
+  }
 
   const stepsSentence = orderedNodes
     .map(
@@ -147,6 +171,8 @@ interface RouteOptionsSectionProps {
   onToggleDetailRoute: (id: "rute-a" | "rute-b" | null) => void;
   isReversed: boolean;
   compareBanner: string | null;
+  simpleMode: boolean;
+  colorBlindSafe: boolean;
   onOpenStatusLegend: () => void;
 }
 
@@ -159,6 +185,8 @@ export function RouteOptionsSection({
   onToggleDetailRoute,
   isReversed,
   compareBanner,
+  simpleMode,
+  colorBlindSafe,
   onOpenStatusLegend,
 }: RouteOptionsSectionProps) {
   const [speakingRouteId, setSpeakingRouteId] = useState<
@@ -166,7 +194,6 @@ export function RouteOptionsSection({
   >(null);
   const [speechError, setSpeechError] = useState<string | null>(null);
 
-  // Stop speech cleanly when component unmounts
   useEffect(() => {
     return () => {
       if (typeof window !== "undefined" && "speechSynthesis" in window) {
@@ -207,11 +234,12 @@ export function RouteOptionsSection({
       status,
       orderedNodes,
       shortNote,
-      selectedNeeds
+      selectedNeeds,
+      simpleMode
     );
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = "id-ID";
-    utterance.rate = 0.98;
+    utterance.rate = simpleMode ? 0.92 : 0.98;
 
     const voices = synth.getVoices();
     const idVoice = voices.find((v) =>
@@ -243,7 +271,7 @@ export function RouteOptionsSection({
         <button
           type="button"
           onClick={onOpenStatusLegend}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#4E5A52] hover:text-[#134E3A]"
+          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-2 text-xs font-semibold text-[#4E5A52] hover:bg-white hover:text-[#134E3A]"
         >
           <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
           Arti status
@@ -253,7 +281,7 @@ export function RouteOptionsSection({
       {compareBanner && (
         <div
           role="status"
-          className="mt-3 rounded-xl border border-[#B8DEC7] bg-[#E7F4EC] px-4 py-2.5 text-xs font-semibold text-[#134E3A]"
+          className="mt-3 rounded-xl border border-[#B8DEC7] bg-[#E7F4EC] px-4 py-3 text-xs font-semibold text-[#134E3A]"
         >
           {compareBanner}
         </div>
@@ -285,16 +313,48 @@ export function RouteOptionsSection({
 
           const segmentCount = Math.max(1, orderedNodes.length - 1);
           const shortNote = getDynamicShortNote(route, nodes);
-          const accentTextColor =
-            route.code === "A" ? "text-[#1D5E44]" : "text-[#6A56B8]";
-          const badgeBgColor =
-            route.code === "A" ? "#216B4E" : "#6A56B8";
+
+          const missingNeeds = selectedNeeds
+            .filter((need) => !route.features.includes(need))
+            .map((need) => ACCESS_NEEDS.find((a) => a.id === need)?.label)
+            .filter((v): v is string => Boolean(v));
+
+          const badgeBgColor = colorBlindSafe
+            ? route.code === "A"
+              ? "#0072B2"
+              : "#D55E00"
+            : route.code === "A"
+            ? "#216B4E"
+            : "#6A56B8";
+
+          const accentTextColor = colorBlindSafe
+            ? route.code === "A"
+              ? "text-[#005A8D]"
+              : "text-[#A84700]"
+            : route.code === "A"
+            ? "text-[#1D5E44]"
+            : "text-[#6A56B8]";
+
+          const simpleSteps = isReversed
+            ? [...route.simpleSteps].reverse()
+            : route.simpleSteps;
 
           return (
             <article
               key={route.id}
+              tabIndex={0}
+              aria-label={`${route.name}, ${route.viaLabel}, ${STATUS_META[status].label}, ${route.durationMinutes} menit, ${route.distanceMeters} meter`}
               onClick={() => onSelectRoute(route.id)}
-              className={`flex cursor-pointer flex-col justify-between rounded-2xl border bg-white p-5 transition ${
+              onKeyDown={(e) => {
+                if (
+                  e.target === e.currentTarget &&
+                  (e.key === "Enter" || e.key === " ")
+                ) {
+                  e.preventDefault();
+                  onSelectRoute(route.id);
+                }
+              }}
+              className={`flex cursor-pointer flex-col justify-between rounded-2xl border bg-white p-5 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#134E3A] ${
                 isSelected
                   ? "border-[#216B4E] ring-2 ring-[#216B4E]/15 shadow-xs"
                   : "border-[#CFD6C9] hover:border-[#9EB0A4]"
@@ -316,7 +376,10 @@ export function RouteOptionsSection({
                       {route.name}
                     </span>
                   </div>
-                  <CardStatusBadge status={status} />
+                  <CardStatusBadge
+                    status={status}
+                    colorBlindSafe={colorBlindSafe}
+                  />
                 </div>
 
                 {/* Via Title */}
@@ -327,7 +390,10 @@ export function RouteOptionsSection({
                 {/* Duration & Distance */}
                 <div className="mt-2 flex flex-wrap items-center gap-4 text-sm font-medium text-[#4A554E]">
                   <span className="inline-flex items-center gap-1.5">
-                    <Clock className="h-4 w-4 text-[#5E6861]" aria-hidden="true" />
+                    <Clock
+                      className="h-4 w-4 text-[#5E6861]"
+                      aria-hidden="true"
+                    />
                     {route.durationMinutes} menit
                   </span>
                   <span className="inline-flex items-center gap-1.5">
@@ -336,12 +402,45 @@ export function RouteOptionsSection({
                   </span>
                 </div>
 
-                {/* Short Condition Note */}
-                <p className="mt-3 text-sm leading-relaxed text-[#3B463F]">
-                  {shortNote}
-                </p>
+                {/* Short Condition Note or Simple Mode Steps */}
+                {simpleMode ? (
+                  <ol className="mt-3 space-y-1.5 rounded-xl bg-[#F6F8F4] p-3 text-xs font-semibold text-[#1C241E]">
+                    {simpleSteps.map((step, i) => (
+                      <li key={i} className="flex gap-2">
+                        <span className="font-extrabold text-[#134E3A]">
+                          {i + 1}.
+                        </span>
+                        <span>{step}</span>
+                      </li>
+                    ))}
+                  </ol>
+                ) : (
+                  <p className="mt-3 text-sm leading-relaxed text-[#3B463F]">
+                    {shortNote}
+                  </p>
+                )}
 
-                {/* Voice Explanation Button */}
+                {/* Inclusive Needs Fit Indicator */}
+                {selectedNeeds.length > 0 && (
+                  <div className="mt-2.5">
+                    {missingNeeds.length === 0 ? (
+                      <p className="inline-flex items-center gap-1.5 text-xs font-bold text-[#134E3A]">
+                        <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                        Memenuhi seluruh {selectedNeeds.length} kebutuhan akses
+                        Anda
+                      </p>
+                    ) : (
+                      <p className="text-xs font-semibold text-[#8C4A0E]">
+                        Belum mencakup:{" "}
+                        <span className="font-bold">
+                          {missingNeeds.join(", ")}
+                        </span>
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {/* Voice Explanation Button (44px comfortable target) */}
                 <div className="mt-3.5">
                   <button
                     type="button"
@@ -360,7 +459,7 @@ export function RouteOptionsSection({
                         ? `Hentikan suara penjelasan ${route.name}`
                         : `Putar suara penjelasan ${route.name}`
                     }
-                    className={`inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
+                    className={`inline-flex min-h-[42px] items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-bold transition ${
                       isSpeaking
                         ? "border-[#134E3A] bg-[#134E3A] text-white"
                         : "border-[#D6DDD2] bg-[#F6F8F4] text-[#134E3A] hover:border-[#134E3A] hover:bg-[#EAF6EF]"
@@ -376,7 +475,7 @@ export function RouteOptionsSection({
                       </>
                     ) : (
                       <>
-                        <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        <Volume2 className="h-4 w-4" aria-hidden="true" />
                         <span>Suara penjelasan</span>
                       </>
                     )}
@@ -397,9 +496,11 @@ export function RouteOptionsSection({
                     onToggleDetailRoute(isDetailOpen ? null : route.id);
                   }}
                   aria-expanded={isDetailOpen}
-                  className="inline-flex items-center gap-1 text-sm font-bold text-[#134E3A] hover:underline"
+                  className="inline-flex min-h-[38px] items-center gap-1 rounded-lg px-2 text-sm font-bold text-[#134E3A] hover:bg-[#F3F8F5] hover:underline"
                 >
-                  <span>{isDetailOpen ? "Tutup rincian" : "Lihat rincian"}</span>
+                  <span>
+                    {isDetailOpen ? "Tutup rincian" : "Lihat rincian"}
+                  </span>
                   {isDetailOpen ? (
                     <ChevronUp className="h-4 w-4" aria-hidden="true" />
                   ) : (
@@ -412,7 +513,7 @@ export function RouteOptionsSection({
         })}
       </div>
 
-      {/* Expandable Route Details Panel (keeps cards symmetrical above) */}
+      {/* Expandable Route Details Panel */}
       {detailRoute && (() => {
         const detailStatus = computeRouteStatus(detailRoute, nodes);
         const orderedIds = isReversed
@@ -435,8 +536,13 @@ export function RouteOptionsSection({
                   <span
                     className="flex h-6 w-6 items-center justify-center rounded-md text-xs font-extrabold text-white"
                     style={{
-                      backgroundColor:
-                        detailRoute.code === "A" ? "#216B4E" : "#6A56B8",
+                      backgroundColor: colorBlindSafe
+                        ? detailRoute.code === "A"
+                          ? "#0072B2"
+                          : "#D55E00"
+                        : detailRoute.code === "A"
+                        ? "#216B4E"
+                        : "#6A56B8",
                     }}
                   >
                     {detailRoute.code}
@@ -444,7 +550,10 @@ export function RouteOptionsSection({
                   <h3 className="text-base font-extrabold text-[#142018]">
                     Rincian {detailRoute.name} · {detailRoute.viaLabel}
                   </h3>
-                  <CardStatusBadge status={detailStatus} />
+                  <CardStatusBadge
+                    status={detailStatus}
+                    colorBlindSafe={colorBlindSafe}
+                  />
                 </div>
                 <p className="mt-1 text-xs text-[#57615A]">
                   {detailRoute.summary} Kemiringan jalur:{" "}
@@ -472,7 +581,7 @@ export function RouteOptionsSection({
                       shortNote
                     )
                   }
-                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
+                  className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
                     isSpeakingDetail
                       ? "border-[#134E3A] bg-[#134E3A] text-white"
                       : "border-[#D6DDD2] bg-[#F6F8F4] text-[#134E3A] hover:border-[#134E3A]"
@@ -497,7 +606,7 @@ export function RouteOptionsSection({
                 <button
                   type="button"
                   onClick={() => onToggleDetailRoute(null)}
-                  className="rounded-xl border border-[#E2E5DC] px-3 py-1.5 text-xs font-semibold text-[#4A554E] hover:bg-[#F5F6F2]"
+                  className="min-h-[40px] rounded-xl border border-[#E2E5DC] px-3 py-1.5 text-xs font-semibold text-[#4A554E] hover:bg-[#F5F6F2]"
                 >
                   Tutup
                 </button>
@@ -505,31 +614,41 @@ export function RouteOptionsSection({
             </div>
 
             <ol className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              {orderedNodes.map((node, idx) => (
-                <li
-                  key={node.id}
-                  className="flex items-start justify-between gap-3 rounded-xl border border-[#EAECE5] bg-[#F9FAF7] p-3 text-xs"
-                >
-                  <div className="flex items-start gap-2.5">
-                    <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#134E3A] text-[11px] font-bold text-white">
-                      {idx + 1}
-                    </span>
-                    <div>
-                      <p className="font-bold text-[#1C241E]">{node.name}</p>
-                      <p className="mt-0.5 leading-relaxed text-[#57615A]">
-                        {node.conditionNote}
-                      </p>
+              {orderedNodes.map((node, idx) => {
+                const nodeMeta = STATUS_META[node.status];
+                const dotColor = colorBlindSafe
+                  ? nodeMeta.cbDotColor
+                  : nodeMeta.dotColor;
+                return (
+                  <li
+                    key={node.id}
+                    className="flex items-start justify-between gap-3 rounded-xl border border-[#EAECE5] bg-[#F9FAF7] p-3 text-xs"
+                  >
+                    <div className="flex items-start gap-2.5">
+                      <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#134E3A] text-[11px] font-bold text-white">
+                        {idx + 1}
+                      </span>
+                      <div>
+                        <p className="font-bold text-[#1C241E]">{node.name}</p>
+                        <p className="mt-0.5 leading-relaxed text-[#57615A]">
+                          {node.conditionNote}
+                        </p>
+                      </div>
                     </div>
-                  </div>
-                  <span
-                    className="mt-1 h-2.5 w-2.5 shrink-0 rounded-full"
-                    style={{
-                      backgroundColor: STATUS_META[node.status].dotColor,
-                    }}
-                    title={STATUS_META[node.status].label}
-                  />
-                </li>
-              ))}
+                    <span
+                      className="mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full border border-[#E2E5DC] bg-white px-2 py-0.5 text-[10px] font-bold text-[#2E3831]"
+                      title={nodeMeta.label}
+                    >
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: dotColor }}
+                        aria-hidden="true"
+                      />
+                      {nodeMeta.shortLabel}
+                    </span>
+                  </li>
+                );
+              })}
             </ol>
           </div>
         );

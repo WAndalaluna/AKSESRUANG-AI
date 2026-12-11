@@ -13,6 +13,7 @@ import {
 import { Crosshair, Minus, Plus } from "lucide-react";
 import {
   CorridorNode,
+  LocationId,
   MAP_BOUNDS,
   MAP_CENTER,
   ROUTES,
@@ -24,10 +25,21 @@ const MAX_PAN_BOUNDS: [[number, number], [number, number]] = [
   [-6.2365, 106.8085],
 ];
 
+const TILE_URL =
+  process.env.NEXT_PUBLIC_MAP_TILE_URL ||
+  "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
+
+const TILE_ATTRIBUTION =
+  process.env.NEXT_PUBLIC_MAP_ATTRIBUTION ||
+  '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors';
+
 interface CorridorMapProps {
   nodes: CorridorNode[];
+  origin: LocationId;
+  destination: LocationId;
   selectedNodeId: string | null;
   selectedRouteId: "rute-a" | "rute-b";
+  colorBlindSafe?: boolean;
   onSelectNode: (id: string | null) => void;
 }
 
@@ -41,7 +53,7 @@ function MapControls({ onRecenter }: { onRecenter: () => void }) {
           type="button"
           onClick={() => map.zoomIn()}
           aria-label="Perbesar peta"
-          className="flex h-8 w-8 items-center justify-center border-b border-[#EEF0EA] text-[#1C241E] hover:bg-[#F5F6F2]"
+          className="flex h-10 w-10 items-center justify-center border-b border-[#EEF0EA] text-[#1C241E] hover:bg-[#F5F6F2]"
         >
           <Plus className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -49,7 +61,7 @@ function MapControls({ onRecenter }: { onRecenter: () => void }) {
           type="button"
           onClick={() => map.zoomOut()}
           aria-label="Perkecil peta"
-          className="flex h-8 w-8 items-center justify-center text-[#1C241E] hover:bg-[#F5F6F2]"
+          className="flex h-10 w-10 items-center justify-center text-[#1C241E] hover:bg-[#F5F6F2]"
         >
           <Minus className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -61,7 +73,7 @@ function MapControls({ onRecenter }: { onRecenter: () => void }) {
           onRecenter();
         }}
         aria-label="Pusatkan peta"
-        className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#DCE0D5] bg-white text-[#1C241E] shadow-xs hover:bg-[#F5F6F2]"
+        className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#DCE0D5] bg-white text-[#1C241E] shadow-xs hover:bg-[#F5F6F2]"
       >
         <Crosshair className="h-4 w-4" aria-hidden="true" />
       </button>
@@ -84,8 +96,11 @@ function FlyToSelected({ node }: { node: CorridorNode | null }) {
 
 export default function CorridorMap({
   nodes,
+  origin,
+  destination,
   selectedNodeId,
   selectedRouteId,
+  colorBlindSafe = false,
   onSelectNode,
 }: CorridorMapProps) {
   const selectedNode = nodes.find((n) => n.id === selectedNodeId) ?? null;
@@ -111,8 +126,8 @@ export default function CorridorMap({
       style={{ background: "#EAECE2" }}
     >
       <TileLayer
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors'
-        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+        attribution={TILE_ATTRIBUTION}
+        url={TILE_URL}
         maxZoom={19}
         keepBuffer={4}
       />
@@ -134,7 +149,12 @@ export default function CorridorMap({
             <Polyline
               positions={route.path}
               pathOptions={{
-                color: route.color,
+                color:
+                  colorBlindSafe && route.id === "rute-a"
+                    ? "#0072B2"
+                    : colorBlindSafe && route.id === "rute-b"
+                    ? "#D55E00"
+                    : route.color,
                 weight: isActive ? 6 : 4,
                 opacity: isActive ? 1 : 0.55,
                 dashArray: route.dashed ? "10 8" : undefined,
@@ -148,23 +168,38 @@ export default function CorridorMap({
 
       {nodes.map((node) => {
         const isSelected = node.id === selectedNodeId;
-        const isEndpoint =
-          node.role === "origin" || node.role === "destination";
-        const ringColor =
-          node.routeIds.includes("rute-b") && !node.routeIds.includes("rute-a")
-            ? "#5B46C6"
-            : "#134E3A";
+        const isOriginNode = node.id === origin;
+        const isDestinationNode = node.id === destination;
+        const isEndpoint = isOriginNode || isDestinationNode;
+
+        const ringColor = isDestinationNode
+          ? "#B91C1C"
+          : isOriginNode
+          ? "#134E3A"
+          : node.routeIds.includes("rute-b") &&
+            !node.routeIds.includes("rute-a")
+          ? "#5B46C6"
+          : "#134E3A";
+
+        const meta = STATUS_META[node.status];
+        const fillDot = colorBlindSafe ? meta.cbDotColor : meta.dotColor;
+        const symbolPrefix = colorBlindSafe ? `${meta.symbol} ` : "";
         const tooltipBelow = node.id === "taman-literasi";
+        const tooltipLabel = isOriginNode
+          ? `${symbolPrefix}Awal · ${node.shortName}`
+          : isDestinationNode
+          ? `${symbolPrefix}Tujuan · ${node.shortName}`
+          : `${symbolPrefix}${node.shortName}`;
 
         return (
           <CircleMarker
             key={node.id}
             center={[node.lat, node.lng]}
-            radius={isEndpoint ? 10 : 8}
+            radius={isEndpoint ? 11 : 8.5}
             pathOptions={{
               color: isSelected ? "#0B2E22" : ringColor,
               weight: isSelected ? 4 : 3,
-              fillColor: STATUS_META[node.status].dotColor,
+              fillColor: fillDot,
               fillOpacity: 1,
             }}
             eventHandlers={{
@@ -172,12 +207,13 @@ export default function CorridorMap({
             }}
           >
             <Tooltip
+              key={`${node.id}-${origin}-${destination}`}
               direction={tooltipBelow ? "bottom" : "top"}
               offset={tooltipBelow ? [0, 10] : [0, -10]}
               permanent={isEndpoint || isSelected}
               className="aksesruang-tooltip"
             >
-              {node.shortName}
+              {tooltipLabel}
             </Tooltip>
           </CircleMarker>
         );

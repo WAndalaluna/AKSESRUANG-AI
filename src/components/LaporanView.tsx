@@ -1,10 +1,24 @@
 "use client";
 
-import React, { useState } from "react";
-import { CheckCircle2, Clock, Flag, Send } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import Image from "next/image";
+import {
+  Camera,
+  CheckCircle2,
+  Clock,
+  Flag,
+  LocateFixed,
+  Mic,
+  MicOff,
+  Send,
+  Trash2,
+  XCircle,
+} from "lucide-react";
 import { useAksesRuang } from "@/context/AksesRuangContext";
+import { useSpeechRecognition } from "@/hooks/useSpeechRecognition";
 import {
   AccessibilityReport,
+  CorridorNode,
   NodeStatus,
   ReportStatus,
   STATUS_META,
@@ -43,6 +57,58 @@ const REPORT_STATUS_BADGE: Record<
   },
 };
 
+function haversineMeters(
+  lat1: number,
+  lon1: number,
+  lat2: number,
+  lon2: number
+): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const R = 6371000;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(a));
+}
+
+function compressImageToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Gagal membaca berkas foto."));
+    reader.onload = () => {
+      const img = new window.Image();
+      img.onerror = () => reject(new Error("Format gambar tidak didukung."));
+      img.onload = () => {
+        const maxDim = 640;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          if (width >= height) {
+            height = Math.round((height * maxDim) / width);
+            width = maxDim;
+          } else {
+            width = Math.round((width * maxDim) / height);
+            height = maxDim;
+          }
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          reject(new Error("Gagal memproses gambar."));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL("image/jpeg", 0.72));
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 export function LaporanView() {
   const { nodes, reports, submitReport, setActiveTab, selectedNodeId } =
     useAksesRuang();
@@ -55,8 +121,92 @@ export function LaporanView() {
   const [severity, setSeverity] = useState<NodeStatus>("ada-hambatan");
   const [description, setDescription] = useState("");
   const [reporterName, setReporterName] = useState("");
+  const [photoDataUrl, setPhotoDataUrl] = useState<string | undefined>(
+    undefined
+  );
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const [gpsStatus, setGpsStatus] = useState<string | null>(null);
+  const [isLocating, setIsLocating] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [filter, setFilter] = useState<"semua" | ReportStatus>("semua");
+
+  const {
+    isListening: isDictating,
+    error: dictateError,
+    toggleListening: toggleDictation,
+  } = useSpeechRecognition((transcript) => {
+    setDescription((prev) => (prev ? `${prev} ${transcript}` : transcript));
+  });
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (selectedNodeId) {
+      setNodeId(selectedNodeId);
+    }
+  }, [selectedNodeId]);
+
+  const handleDetectNearestNode = () => {
+    setGpsStatus(null);
+    if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
+      setGpsStatus("Peramban Anda tidak mendukung deteksi lokasi GPS.");
+      return;
+    }
+
+    setIsLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const { latitude, longitude } = pos.coords;
+        let nearest: CorridorNode = nodes[0];
+        let minDist = Infinity;
+
+        for (const node of nodes) {
+          const dist = haversineMeters(latitude, longitude, node.lat, node.lng);
+          if (dist < minDist) {
+            minDist = dist;
+            nearest = node;
+          }
+        }
+
+        setNodeId(nearest.id);
+        const distLabel =
+          minDist < 1000
+            ? `±${Math.round(minDist)} m`
+            : `±${(minDist / 1000).toFixed(1)} km`;
+        setGpsStatus(
+          `Titik koridor terdekat: ${nearest.name} (${distLabel} dari lokasi Anda).`
+        );
+        setIsLocating(false);
+      },
+      () => {
+        setGpsStatus(
+          "Izin lokasi ditolak atau sinyal GPS tidak tersedia. Silakan pilih titik secara manual."
+        );
+        setIsLocating(false);
+      },
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  };
+
+  const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    setPhotoError(null);
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (!file.type.startsWith("image/")) {
+      setPhotoError("Harap pilih berkas gambar (JPG, PNG, atau WebP).");
+      return;
+    }
+
+    try {
+      const compressed = await compressImageToDataUrl(file);
+      setPhotoDataUrl(compressed);
+    } catch (err) {
+      setPhotoError(
+        err instanceof Error ? err.message : "Gagal memuat lampiran foto."
+      );
+    }
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -70,8 +220,13 @@ export function LaporanView() {
       severity,
       description,
       reporterName,
+      photoDataUrl,
     });
     setDescription("");
+    setPhotoDataUrl(undefined);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
     setSubmitted(true);
   };
 
@@ -84,7 +239,10 @@ export function LaporanView() {
     <div className="space-y-6">
       <div>
         <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-[#526559]">
-          <span className="inline-block h-[2px] w-5 bg-[#134E3A]" aria-hidden="true" />
+          <span
+            className="inline-block h-[2px] w-5 bg-[#134E3A]"
+            aria-hidden="true"
+          />
           KORIDOR BLOK M
         </div>
         <h1 className="mt-1.5 text-2xl font-extrabold tracking-tight text-[#18201A] sm:text-3xl">
@@ -132,12 +290,25 @@ export function LaporanView() {
 
           <form onSubmit={handleSubmit} className="mt-4 space-y-4">
             <div>
-              <label
-                htmlFor="report-node"
-                className="block text-xs font-bold text-[#1C241E]"
-              >
-                Titik / segmen koridor
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="report-node"
+                  className="block text-xs font-bold text-[#1C241E]"
+                >
+                  Titik / segmen koridor
+                </label>
+                <button
+                  type="button"
+                  onClick={handleDetectNearestNode}
+                  disabled={isLocating}
+                  className="inline-flex items-center gap-1 text-xs font-bold text-[#134E3A] hover:underline disabled:opacity-50"
+                >
+                  <LocateFixed className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>
+                    {isLocating ? "Mendeteksi GPS…" : "Titik terdekat (GPS)"}
+                  </span>
+                </button>
+              </div>
               <select
                 id="report-node"
                 value={nodeId}
@@ -150,6 +321,14 @@ export function LaporanView() {
                   </option>
                 ))}
               </select>
+              {gpsStatus && (
+                <p
+                  role="status"
+                  className="mt-1.5 text-xs font-medium text-[#134E3A]"
+                >
+                  {gpsStatus}
+                </p>
+              )}
             </div>
 
             <div>
@@ -192,6 +371,7 @@ export function LaporanView() {
                     <button
                       key={st}
                       type="button"
+                      aria-pressed={active}
                       onClick={() => setSeverity(st)}
                       className={`rounded-xl border px-2.5 py-2 text-xs font-bold transition ${
                         active
@@ -207,21 +387,114 @@ export function LaporanView() {
             </div>
 
             <div>
-              <label
-                htmlFor="report-desc"
-                className="block text-xs font-bold text-[#1C241E]"
-              >
-                Deskripsi singkat
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="report-desc"
+                  className="block text-xs font-bold text-[#1C241E]"
+                >
+                  Deskripsi singkat
+                </label>
+                <button
+                  type="button"
+                  onClick={toggleDictation}
+                  aria-pressed={isDictating}
+                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                    isDictating
+                      ? "bg-[#991B1B] text-white"
+                      : "text-[#134E3A] hover:bg-[#E7F4EC]"
+                  }`}
+                >
+                  {isDictating ? (
+                    <>
+                      <MicOff className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Berhenti dikte</span>
+                    </>
+                  ) : (
+                    <>
+                      <Mic className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Dikte suara (tanpa ketik)</span>
+                    </>
+                  )}
+                </button>
+              </div>
               <textarea
                 id="report-desc"
                 rows={3}
                 required
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="Contoh: Lift Plaza Barat sedang perawatan teknisi selama 30 menit..."
+                placeholder="Ketik atau klik 'Dikte suara' lalu ucapkan kondisi di lapangan..."
                 className="mt-1.5 w-full rounded-xl border border-[#D8DDD2] bg-[#FBFBF9] px-3.5 py-2.5 text-sm text-[#1C241E] focus:border-[#134E3A] focus:outline-none"
               />
+              {dictateError && (
+                <p role="alert" className="mt-1 text-xs text-[#991B1B]">
+                  {dictateError}
+                </p>
+              )}
+            </div>
+
+            {/* Optional Photo Attachment */}
+            <div>
+              <label
+                htmlFor="report-photo"
+                className="block text-xs font-bold text-[#1C241E]"
+              >
+                Foto kondisi lapangan (opsional)
+              </label>
+              <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                <label
+                  htmlFor="report-photo"
+                  className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-[#D8DDD2] bg-[#FBFBF9] px-3.5 py-2 text-xs font-semibold text-[#1C241E] transition hover:border-[#134E3A] hover:bg-[#F2F8F4]"
+                >
+                  <Camera
+                    className="h-4 w-4 text-[#134E3A]"
+                    aria-hidden="true"
+                  />
+                  <span>{photoDataUrl ? "Ganti foto" : "Lampirkan foto"}</span>
+                </label>
+                <input
+                  ref={fileInputRef}
+                  id="report-photo"
+                  type="file"
+                  accept="image/*"
+                  onChange={handlePhotoChange}
+                  className="sr-only"
+                />
+                {photoDataUrl && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPhotoDataUrl(undefined);
+                      if (fileInputRef.current) {
+                        fileInputRef.current.value = "";
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 rounded-xl border border-[#E2E5DC] px-2.5 py-2 text-xs font-semibold text-[#991B1B] hover:bg-[#FEE2E2]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    Hapus
+                  </button>
+                )}
+              </div>
+
+              {photoError && (
+                <p role="alert" className="mt-1.5 text-xs text-[#991B1B]">
+                  {photoError}
+                </p>
+              )}
+
+              {photoDataUrl && (
+                <div className="mt-2.5 overflow-hidden rounded-xl border border-[#D8DDD2] bg-[#F8F9F6]">
+                  <Image
+                    src={photoDataUrl}
+                    alt="Pratinjau foto kondisi lapangan"
+                    width={480}
+                    height={270}
+                    unoptimized
+                    className="h-36 w-full object-cover"
+                  />
+                </div>
+              )}
             </div>
 
             <div>
@@ -284,60 +557,86 @@ export function LaporanView() {
           </div>
 
           <div className="mt-4 space-y-3">
-            {filteredReports.map((rep) => {
-              const stBadge = REPORT_STATUS_BADGE[rep.status];
-              const sevMeta = STATUS_META[rep.severity];
-              return (
-                <article
-                  key={rep.id}
-                  className="rounded-xl border border-[#E2E5DC] bg-[#FBFBF9] p-4"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div>
-                      <p className="text-sm font-bold text-[#1C241E]">
-                        {rep.nodeName}
-                      </p>
-                      <p className="text-xs font-medium text-[#5E6861]">
-                        {rep.categoryLabel} · oleh {rep.reporterName}
-                      </p>
+            {filteredReports.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-[#D8DDD2] bg-[#FBFBF9] p-6 text-center text-xs text-[#5E6861]">
+                Belum ada laporan pada kategori filter ini.
+              </p>
+            ) : (
+              filteredReports.map((rep) => {
+                const stBadge = REPORT_STATUS_BADGE[rep.status];
+                const sevMeta = STATUS_META[rep.severity];
+                return (
+                  <article
+                    key={rep.id}
+                    className="rounded-xl border border-[#E2E5DC] bg-[#FBFBF9] p-4"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <p className="text-sm font-bold text-[#1C241E]">
+                          {rep.nodeName}
+                        </p>
+                        <p className="text-xs font-medium text-[#5E6861]">
+                          {rep.categoryLabel} · oleh {rep.reporterName}
+                        </p>
+                      </div>
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${stBadge.className}`}
+                      >
+                        {rep.status === "menunggu" ? (
+                          <Clock className="h-3 w-3" aria-hidden="true" />
+                        ) : rep.status === "ditolak" ? (
+                          <XCircle className="h-3 w-3" aria-hidden="true" />
+                        ) : (
+                          <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                        )}
+                        {stBadge.label}
+                      </span>
                     </div>
-                    <span
-                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${stBadge.className}`}
-                    >
-                      {rep.status === "menunggu" ? (
-                        <Clock className="h-3 w-3" aria-hidden="true" />
-                      ) : (
-                        <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
-                      )}
-                      {stBadge.label}
-                    </span>
-                  </div>
 
-                  <p className="mt-2.5 text-sm text-[#2E3831]">
-                    {rep.description}
-                  </p>
-
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <span
-                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-semibold ${sevMeta.bgClass} ${sevMeta.textClass} ${sevMeta.borderClass}`}
-                    >
-                      Dampak: {sevMeta.label}
-                    </span>
-                    <span className="text-[#6B746D]">{rep.createdAt}</span>
-                  </div>
-
-                  {rep.moderatorNote && (
-                    <p className="mt-2 rounded-lg border border-[#E2E5DC] bg-white px-3 py-2 text-xs text-[#4A554E]">
-                      <strong>Catatan moderator:</strong> {rep.moderatorNote}
+                    <p className="mt-2.5 text-sm text-[#2E3831]">
+                      {rep.description}
                     </p>
-                  )}
-                </article>
-              );
-            })}
+
+                    {rep.photoDataUrl && (
+                      <div className="mt-2.5 overflow-hidden rounded-xl border border-[#E2E5DC] bg-white">
+                        <Image
+                          src={rep.photoDataUrl}
+                          alt={`Foto laporan ${rep.nodeName}`}
+                          width={480}
+                          height={270}
+                          unoptimized
+                          className="max-h-44 w-full object-cover"
+                        />
+                      </div>
+                    )}
+
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      {rep.status === "selesai" ? (
+                        <span className="inline-flex items-center gap-1 rounded-md border border-[#B8DEC7] bg-[#E7F4EC] px-2 py-0.5 font-semibold text-[#134E3A]">
+                          Kondisi kini: Bisa dilalui (pulih)
+                        </span>
+                      ) : (
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-semibold ${sevMeta.bgClass} ${sevMeta.textClass} ${sevMeta.borderClass}`}
+                        >
+                          Dampak: {sevMeta.label}
+                        </span>
+                      )}
+                      <span className="text-[#6B746D]">{rep.createdAt}</span>
+                    </div>
+
+                    {rep.moderatorNote && (
+                      <p className="mt-2 rounded-lg border border-[#E2E5DC] bg-white px-3 py-2 text-xs text-[#4A554E]">
+                        <strong>Catatan moderator:</strong> {rep.moderatorNote}
+                      </p>
+                    )}
+                  </article>
+                );
+              })
+            )}
           </div>
         </section>
       </div>
     </div>
   );
 }
-

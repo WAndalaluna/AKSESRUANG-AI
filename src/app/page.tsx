@@ -7,6 +7,7 @@ import { Modals } from "@/components/Modals";
 import { PerencanaView } from "@/components/PerencanaView";
 import { LaporanView } from "@/components/LaporanView";
 import { ModeratorView } from "@/components/ModeratorView";
+import { InclusiveChatbot } from "@/components/InclusiveChatbot";
 import { useAksesRuang } from "@/context/AksesRuangContext";
 
 export default function HomePage() {
@@ -22,6 +23,7 @@ export default function HomePage() {
       </main>
       <Footer />
       <Modals />
+      <InclusiveChatbot />
     </>
   );
 }

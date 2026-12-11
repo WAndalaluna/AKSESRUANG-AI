@@ -1,6 +1,18 @@
 export type LocationId = "terminal-blok-m" | "taman-literasi";
 
-export type AccessNeedId = "bebas-tangga" | "jalur-pemandu" | "titik-bantuan";
+export type AccessNeedId =
+  | "bebas-tangga"
+  | "jalur-pemandu"
+  | "titik-bantuan"
+  | "penanda-visual"
+  | "jalur-teduh";
+
+export type InclusiveProfileId =
+  | "kursi-roda"
+  | "tunanetra"
+  | "teman-tuli"
+  | "lansia-rentan"
+  | "kustom";
 
 export type NodeStatus = "bisa-dilalui" | "ada-hambatan" | "tidak-dapat-dilalui";
 
@@ -39,6 +51,8 @@ export interface RouteDefinition {
   summary: string;
   /** One-line note shown on the compact route card */
   shortNote: string;
+  /** Plain-language steps for cognitive / simple-reading mode */
+  simpleSteps: string[];
 }
 
 export interface AccessibilityReport {
@@ -53,6 +67,7 @@ export interface AccessibilityReport {
   createdAt: string;
   status: ReportStatus;
   moderatorNote?: string;
+  photoDataUrl?: string;
 }
 
 export interface CommunicationCard {
@@ -72,6 +87,61 @@ export const LOCATIONS: { id: LocationId; label: string; fullLabel: string }[] =
     id: "taman-literasi",
     label: "Taman Literasi",
     fullLabel: "Taman Literasi Martha Christina Tiahahu",
+  },
+];
+
+export interface InclusiveProfile {
+  id: InclusiveProfileId;
+  label: string;
+  shortLabel: string;
+  needs: AccessNeedId[];
+  guidance: string;
+  recommendedCommCardId?: string;
+}
+
+export const INCLUSIVE_PROFILES: InclusiveProfile[] = [
+  {
+    id: "kursi-roda",
+    label: "Kursi Roda & Stroller",
+    shortLabel: "Kursi Roda",
+    needs: ["bebas-tangga", "titik-bantuan", "jalur-teduh"],
+    guidance:
+      "Mengutamakan lift aktif, kemiringan landai (1:14), dan selasar lebar tanpa anak tangga.",
+    recommendedCommCardId: "kursi-roda",
+  },
+  {
+    id: "tunanetra",
+    label: "Teman Netra & Low Vision",
+    shortLabel: "Teman Netra",
+    needs: ["jalur-pemandu", "titik-bantuan"],
+    guidance:
+      "Memprioritaskan ubin pemandu (guiding block) utuh tanpa hambatan konstruksi serta panduan suara.",
+    recommendedCommCardId: "tunanetra",
+  },
+  {
+    id: "teman-tuli",
+    label: "Teman Tuli",
+    shortLabel: "Teman Tuli",
+    needs: ["penanda-visual", "titik-bantuan"],
+    guidance:
+      "Memprioritaskan papan petunjuk visual jelas, lampu penyeberangan hitung mundur, dan kartu komunikasi tulis dua arah.",
+    recommendedCommCardId: "teman-tuli",
+  },
+  {
+    id: "lansia-rentan",
+    label: "Lansia, Ibu Hamil & Mudah Lelah",
+    shortLabel: "Lansia & Rentan",
+    needs: ["bebas-tangga", "jalur-teduh", "titik-bantuan"],
+    guidance:
+      "Memprioritaskan jalur beratap teduh, minim tanjakan curam, dan dekat titik istirahat/petugas.",
+    recommendedCommCardId: "lansia-istirahat",
+  },
+  {
+    id: "kustom",
+    label: "Atur Sendiri",
+    shortLabel: "Kustom",
+    needs: ["bebas-tangga"],
+    guidance: "Pilih kombinasi kebutuhan aksesibilitas sesuai kondisi Anda.",
   },
 ];
 
@@ -95,6 +165,16 @@ export const ACCESS_NEEDS: {
     label: "Titik bantuan",
     description: "Menampilkan ketersediaan pos petugas atau titik panggil bantuan.",
   },
+  {
+    id: "penanda-visual",
+    label: "Penanda visual jelas",
+    description: "Papan arah kontras tinggi, indikator lantai lift visual, & lampu penyeberangan.",
+  },
+  {
+    id: "jalur-teduh",
+    label: "Jalur teduh & istirahat",
+    description: "Selasar beratap dan area berhenti aman bagi lansia, ibu hamil, atau mudah lelah.",
+  },
 ];
 
 export const INITIAL_NODES: CorridorNode[] = [
@@ -107,7 +187,7 @@ export const INITIAL_NODES: CorridorNode[] = [
     status: "bisa-dilalui",
     description: "Simpul transit utama bus Transjakarta & akses MRT Blok M BCA.",
     conditionNote: "Area tunggu datar, tersedia petugas jaga di pintu barat dan timur.",
-    features: ["bebas-tangga", "jalur-pemandu", "titik-bantuan"],
+    features: ["bebas-tangga", "jalur-pemandu", "titik-bantuan", "penanda-visual", "jalur-teduh"],
     lat: -6.243652,
     lng: 106.802565,
     ariaLabel: "Titik awal. Terminal Blok M, lihat ruas terminal",
@@ -120,8 +200,8 @@ export const INITIAL_NODES: CorridorNode[] = [
     routeIds: ["rute-a"],
     status: "bisa-dilalui",
     description: "Lift penghubung antara area terminal dan selasar Plaza Barat.",
-    conditionNote: "Beroperasi normal. Tombol braille dan suara lantai aktif.",
-    features: ["bebas-tangga", "jalur-pemandu", "titik-bantuan"],
+    conditionNote: "Beroperasi normal. Tombol braille, layar indikator lantai visual, dan suara aktif.",
+    features: ["bebas-tangga", "jalur-pemandu", "titik-bantuan", "penanda-visual", "jalur-teduh"],
     lat: -6.2428,
     lng: 106.800793,
     ariaLabel: "Lihat kondisi Lift Plaza Barat",
@@ -134,8 +214,8 @@ export const INITIAL_NODES: CorridorNode[] = [
     routeIds: ["rute-a"],
     status: "bisa-dilalui",
     description: "Jalur pedestrian beratap dengan lebar ±3,2 meter dan ubin pemandu.",
-    conditionNote: "Permukaan rata, kering, bebas pedagang atau penghalang sementara.",
-    features: ["bebas-tangga", "jalur-pemandu"],
+    conditionNote: "Permukaan rata, kering, beratap teduh, bebas pedagang atau penghalang sementara.",
+    features: ["bebas-tangga", "jalur-pemandu", "penanda-visual", "jalur-teduh"],
     lat: -6.24237,
     lng: 106.79985,
     ariaLabel: "Selasar Plaza Barat",
@@ -148,8 +228,8 @@ export const INITIAL_NODES: CorridorNode[] = [
     routeIds: ["rute-a"],
     status: "bisa-dilalui",
     description: "Akses masuk sisi barat Taman Literasi dengan bidang miring landai.",
-    conditionNote: "Pos keamanan taman berjarak 10 meter dari pintu masuk.",
-    features: ["bebas-tangga", "jalur-pemandu", "titik-bantuan"],
+    conditionNote: "Pos keamanan taman berjarak 10 meter dari pintu masuk; papan arah kontras jelas.",
+    features: ["bebas-tangga", "jalur-pemandu", "titik-bantuan", "penanda-visual"],
     lat: -6.242396,
     lng: 106.798825,
     ariaLabel: "Pintu Barat Taman Literasi",
@@ -176,8 +256,8 @@ export const INITIAL_NODES: CorridorNode[] = [
     routeIds: ["rute-b"],
     status: "bisa-dilalui",
     description: "Zebra cross dengan lampu penyeberangan (pelican crossing) dan ramp trotoar.",
-    conditionNote: "Lampu penyeberangan aktif; suara penanda waktu nyala.",
-    features: ["bebas-tangga", "titik-bantuan"],
+    conditionNote: "Lampu penyeberangan aktif; layar hitung mundur visual dan suara penanda nyala.",
+    features: ["bebas-tangga", "titik-bantuan", "penanda-visual"],
     lat: -6.243096,
     lng: 106.7994,
     ariaLabel: "Penyeberangan Timur",
@@ -204,8 +284,8 @@ export const INITIAL_NODES: CorridorNode[] = [
     routeIds: ["rute-a", "rute-b"],
     status: "bisa-dilalui",
     description: "Ruang publik terpadu dengan perpustakaan, lift taman, dan toilet aksesibel.",
-    conditionNote: "Fasilitas ramah disabilitas tersedia di lantai dasar dan plaza.",
-    features: ["bebas-tangga", "jalur-pemandu", "titik-bantuan"],
+    conditionNote: "Fasilitas ramah disabilitas (toilet aksesibel, bangku teduh, lift taman) tersedia.",
+    features: ["bebas-tangga", "jalur-pemandu", "titik-bantuan", "penanda-visual", "jalur-teduh"],
     lat: -6.2435015,
     lng: 106.798874,
     ariaLabel: "Tujuan. Taman Literasi Martha Christina Tiahahu, lihat pintu taman",
@@ -287,10 +367,21 @@ export const ROUTES: RouteDefinition[] = [
       "pintu-barat",
       "taman-literasi",
     ],
-    features: ["bebas-tangga", "jalur-pemandu", "titik-bantuan"],
+    features: [
+      "bebas-tangga",
+      "jalur-pemandu",
+      "titik-bantuan",
+      "penanda-visual",
+      "jalur-teduh",
+    ],
     summary:
       "Jalur teduh melalui Lift Plaza Barat dan selasar barat dengan ubin pemandu menerus.",
     shortNote: "Lift beroperasi di Plaza Barat.",
+    simpleSteps: [
+      "Dari Terminal Blok M, naik Lift Plaza Barat.",
+      "Ikuti Selasar Plaza Barat yang teduh dan rata.",
+      "Masuk melalui Pintu Barat Taman Literasi.",
+    ],
   },
   {
     id: "rute-b",
@@ -310,10 +401,15 @@ export const ROUTES: RouteDefinition[] = [
       "pintu-timur",
       "taman-literasi",
     ],
-    features: ["bebas-tangga", "titik-bantuan"],
+    features: ["bebas-tangga", "titik-bantuan", "penanda-visual"],
     summary:
       "Jalur lebih pendek lewat Pelataran Timur dan pelican crossing, namun terdapat pekerjaan ubin.",
     shortNote: "Ramp cukup panjang. Ada bordes datar untuk beristirahat.",
+    simpleSteps: [
+      "Dari Terminal Blok M, lewati Ramp Pelataran Timur (hati-hati perbaikan ubin).",
+      "Seberangi jalan di Penyeberangan Timur dengan tombol lampu.",
+      "Masuk melalui Pintu Timur Taman Literasi.",
+    ],
   },
 ];
 
@@ -377,24 +473,65 @@ export const INITIAL_REPORTS: AccessibilityReport[] = [
 export const COMMUNICATION_CARDS: CommunicationCard[] = [
   {
     id: "kursi-roda",
-    title: "Akses Kursi Roda",
+    title: "Kursi Roda",
     audience: "Untuk ditunjukkan kepada petugas atau warga",
     message:
       "Halo, saya menggunakan kursi roda. Mohon bantu tunjukkan arah ke lift atau ramp bebas tangga terdekat menuju Taman Literasi / Terminal Blok M.",
   },
   {
     id: "tunanetra",
-    title: "Pendampingan Tunanetra",
-    audience: "Untuk ditunjukkan kepada petugas stasiun/taman",
+    title: "Teman Netra",
+    audience: "Untuk ditunjukkan atau dibacakan kepada petugas",
     message:
-      "Halo, saya memiliki keterbatasan penglihatan. Mohon bantu arahkan saya ke jalur pemandu (guiding block) yang aman dan bebas hambatan.",
+      "Halo, saya memiliki keterbatasan penglihatan. Mohon bantu arahkan saya secara lisan ke jalur pemandu (guiding block) yang aman dan bebas hambatan.",
   },
   {
-    id: "penyeberangan",
-    title: "Bantuan Menyeberang",
-    audience: "Untuk ditunjukkan di area penyeberangan",
+    id: "teman-tuli",
+    title: "Teman Tuli",
+    audience: "Komunikasi visual & tertulis dua arah",
     message:
-      "Halo, saya membutuhkan bantuan singkat untuk menyeberang jalan atau melewati area yang sedang ada perbaikan.",
+      "Halo, saya Tuli. Mohon tunjukkan arah dengan isyarat visual atau ketik balasan singkat Anda pada kolom teks di layar ini.",
+  },
+  {
+    id: "lansia-istirahat",
+    title: "Lansia / Mudah Lelah",
+    audience: "Untuk meminta jalur teduh atau tempat duduk",
+    message:
+      "Halo, saya tidak dapat berjalan jauh atau menanjak lama. Mohon tunjukkan jalur paling landai/teduh atau bangku istirahat terdekat.",
+  },
+  {
+    id: "sensorik-tenang",
+    title: "Butuh Ruang Tenang",
+    audience: "Pendampingan ramah neurodivergen / kecemasan sensorik",
+    message:
+      "Halo, saya sedang mengalami kelelahan sensorik di keramaian. Mohon beri saya sedikit waktu tenang dan arahkan ke area tunggu yang lebih sepi.",
+  },
+];
+
+export const INCLUSIVE_FACILITIES: {
+  title: string;
+  location: string;
+  detail: string;
+}[] = [
+  {
+    title: "Lift Braille, Suara & Indikator Visual",
+    location: "Plaza Barat (Rute A)",
+    detail: "Pintu lebar ≥90 cm, tombol tinggi kursi roda, audio lantai & layar nomor lantai.",
+  },
+  {
+    title: "Toilet Aksesibel & Ruang Laktasi",
+    location: "Taman Literasi Lantai Dasar",
+    detail: "Dilengkapi pegangan rambat (grab bar), pintu geser ringan, dan wastafel rendah.",
+  },
+  {
+    title: "Pelican Crossing Audio-Visual",
+    location: "Penyeberangan Timur (Rute B)",
+    detail: "Tombol panggil rendah dengan bunyi penanda serta layar hitung mundur kontras.",
+  },
+  {
+    title: "Pos Bantuan Petugas Transit",
+    location: "Terminal Blok M & Pintu Barat Taman",
+    detail: "Petugas siap mendampingi pengguna kursi roda, Teman Netra, Teman Tuli, dan lansia.",
   },
 ];
 
@@ -420,40 +557,60 @@ export const STATUS_META: Record<
   {
     label: string;
     shortLabel: string;
+    symbol: string;
     bgClass: string;
     textClass: string;
     borderClass: string;
+    cbBgClass: string;
+    cbTextClass: string;
+    cbBorderClass: string;
     dotColor: string;
+    cbDotColor: string;
     description: string;
   }
 > = {
   "bisa-dilalui": {
     label: "Bisa dilalui",
     shortLabel: "Bisa dilalui",
+    symbol: "✓",
     bgClass: "bg-[#E7F4EC]",
     textClass: "text-[#134E3A]",
     borderClass: "border-[#B8DEC7]",
+    cbBgClass: "bg-[#E6F2FA]",
+    cbTextClass: "text-[#005A8D]",
+    cbBorderClass: "border-[#7FB8DF]",
     dotColor: "#15803D",
+    cbDotColor: "#0072B2",
     description:
       "Seluruh segmen dan fasilitas akses pada jalur ini beroperasi normal dan aman dilalui.",
   },
   "ada-hambatan": {
     label: "Ada hambatan",
     shortLabel: "Ada hambatan",
+    symbol: "▲",
     bgClass: "bg-[#FEF3C7]",
     textClass: "text-[#92400E]",
     borderClass: "border-[#FCD34D]",
+    cbBgClass: "bg-[#FFF4DC]",
+    cbTextClass: "text-[#7C4D00]",
+    cbBorderClass: "border-[#E69F00]",
     dotColor: "#D97706",
+    cbDotColor: "#E69F00",
     description:
       "Terdapat kendala ringan/sementara (misalnya penyempitan jalur atau permukaan licin). Jalur masih bisa dilalui dengan kehati-hatian.",
   },
   "tidak-dapat-dilalui": {
     label: "Tidak dapat dilalui",
     shortLabel: "Tutup sementara",
+    symbol: "✕",
     bgClass: "bg-[#FEE2E2]",
     textClass: "text-[#991B1B]",
     borderClass: "border-[#FCA5A5]",
+    cbBgClass: "bg-[#FCE8E3]",
+    cbTextClass: "text-[#8F1D07]",
+    cbBorderClass: "border-[#CC3311]",
     dotColor: "#DC2626",
+    cbDotColor: "#CC3311",
     description:
       "Fasilitas utama (seperti lift atau ramp satu-satunya) tidak berfungsi atau jalur ditutup sementara. Gunakan rute alternatif.",
   },
