@@ -47,32 +47,62 @@ const QUICK_PROMPTS = [
 
 function stripMarkdownForSpeech(text: string): string {
   return text
+    .replace(/^#+\s+/gm, "")
     .replace(/\*\*(.*?)\*\*/g, "$1")
     .replace(/\*(.*?)\*/g, "$1")
-    .replace(/^[•\-]\s+/gm, "")
+    .replace(/^[\*\-•]\s+/gm, "")
     .trim();
+}
+
+function renderInlineBold(str: string): React.ReactNode {
+  const parts = str.split(/(\*\*.*?\*\*)/g);
+  return parts.map((part, i) =>
+    part.startsWith("**") && part.endsWith("**") ? (
+      <strong key={i} className="font-bold">
+        {part.slice(2, -2)}
+      </strong>
+    ) : (
+      <React.Fragment key={i}>{part}</React.Fragment>
+    )
+  );
 }
 
 function FormattedText({ text }: { text: string }) {
   const lines = text.split("\n");
   return (
     <div className="space-y-1.5">
-      {lines.map((line, lineIdx) => {
-        if (!line.trim()) {
+      {lines.map((rawLine, lineIdx) => {
+        const trimmed = rawLine.trim();
+        if (!trimmed) {
           return <div key={lineIdx} className="h-1" />;
         }
-        const parts = line.split(/(\*\*.*?\*\*)/g);
+
+        // Heading line (e.g. ### Rekomendasi)
+        const headingMatch = trimmed.match(/^#{1,4}\s+(.*)$/);
+        if (headingMatch) {
+          return (
+            <p key={lineIdx} className="pt-1 font-extrabold leading-snug">
+              {renderInlineBold(headingMatch[1])}
+            </p>
+          );
+        }
+
+        // Bullet item (e.g. * Poin or - Poin)
+        const bulletMatch = trimmed.match(/^[\*\-•]\s+(.*)$/);
+        if (bulletMatch) {
+          return (
+            <div key={lineIdx} className="flex items-start gap-2 leading-relaxed">
+              <span aria-hidden="true" className="mt-0.5 font-bold">
+                •
+              </span>
+              <span>{renderInlineBold(bulletMatch[1])}</span>
+            </div>
+          );
+        }
+
         return (
           <p key={lineIdx} className="leading-relaxed">
-            {parts.map((part, i) =>
-              part.startsWith("**") && part.endsWith("**") ? (
-                <strong key={i} className="font-bold">
-                  {part.slice(2, -2)}
-                </strong>
-              ) : (
-                <React.Fragment key={i}>{part}</React.Fragment>
-              )
-            )}
+            {renderInlineBold(trimmed)}
           </p>
         );
       })}

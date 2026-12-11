@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
+import { loadEnvConfig } from "@next/env";
+import path from "node:path";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 const GEMINI_MODELS = [
   "gemini-3.5-flash",
@@ -25,12 +28,56 @@ interface CorridorContextPayload {
   activeReportsSummary?: string;
 }
 
+function findKeyInObject(
+  envObj: Record<string, string | undefined>
+): string | undefined {
+  for (const [rawName, rawVal] of Object.entries(envObj)) {
+    const cleanName = rawName.replace(/^\uFEFF/, "").trim().toLowerCase();
+    if (
+      cleanName === "gemini_api_key" ||
+      cleanName === "google_api_key" ||
+      cleanName === "gemini_key" ||
+      cleanName === "next_public_gemini_api_key"
+    ) {
+      const cleaned = rawVal?.trim().replace(/^["']|["']$/g, "");
+      if (cleaned) return cleaned;
+    }
+  }
+  return undefined;
+}
+
 function getApiKey(): string | undefined {
-  const raw =
+  // 1. Direct & case-insensitive lookup on process.env (works on Vercel & normal Next.js)
+  const fromProc =
     process.env.Gemini_API_KEY ||
     process.env.GEMINI_API_KEY ||
-    process.env.GOOGLE_API_KEY;
-  return raw?.trim().replace(/^["']|["']$/g, "");
+    process.env.GOOGLE_API_KEY ||
+    findKeyInObject(process.env as Record<string, string | undefined>);
+
+  if (fromProc) {
+    return fromProc.trim().replace(/^["']|["']$/g, "");
+  }
+
+  // 2. Fallback: force-reload .env from disk if dev server was started before .env was saved
+  for (const dir of [
+    process.cwd(),
+    path.resolve(process.cwd(), "AKSESRUANG-AI"),
+  ]) {
+    try {
+      const loaded = loadEnvConfig(
+        dir,
+        process.env.NODE_ENV !== "production",
+        undefined,
+        true
+      );
+      const found = findKeyInObject(loaded.combinedEnv);
+      if (found) return found;
+    } catch {
+      // Ignore if directory does not exist in serverless runtime
+    }
+  }
+
+  return undefined;
 }
 
 function buildSystemInstruction(ctx?: CorridorContextPayload): string {
@@ -114,58 +161,71 @@ export async function POST(req: NextRequest) {
     parts: [{ text: m.content.trim().slice(0, 2000) }],
   }));
 
-  const payload = {
-    systemInstruction: {
-      parts: [{ text: buildSystemInstruction(body.corridorContext) }],
-    },
-    contents,
-    generationConfig: {
-      temperature: 0.35,
-      maxOutputTokens: 600,
-    },
+  const systemInstruction = {
+    parts: [{ text: buildSystemInstruction(body.corridorContext) }],
   };
 
   let lastErrorMsg = "Layanan AI sedang sibuk. Silakan coba sesaat lagi.";
 
   for (const model of GEMINI_MODELS) {
-    try {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
-        apiKey
-      )}`;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+      apiKey
+    )}`;
 
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
+    // Thinking models count internal "thought" tokens against maxOutputTokens,
+    // which previously cut replies off mid-sentence. Disable thinking where
+    // supported and give the answer a generous token budget. Some models (e.g.
+    // flash-lite) reject thinkingConfig, so retry once without it on HTTP 400.
+    for (const withThinkingOff of [true, false]) {
+      try {
+        const generationConfig: Record<string, unknown> = {
+          temperature: 0.35,
+          maxOutputTokens: 2048,
+        };
+        if (withThinkingOff) {
+          generationConfig.thinkingConfig = { thinkingBudget: 0 };
+        }
 
-      if (res.ok) {
-        const data = await res.json();
-        const replyText: string | undefined =
-          data?.candidates?.[0]?.content?.parts
-            ?.map((p: { text?: string }) => p.text ?? "")
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ systemInstruction, contents, generationConfig }),
+        });
+
+        const data = await res.json().catch(() => null);
+
+        if (res.ok) {
+          const candidate = data?.candidates?.[0];
+          const replyText: string | undefined = candidate?.content?.parts
+            ?.filter((p: { thought?: boolean }) => !p.thought)
+            .map((p: { text?: string }) => p.text ?? "")
             .join("")
             .trim();
 
-        if (replyText) {
-          return NextResponse.json({
-            reply: replyText,
-            model,
-          });
+          if (replyText) {
+            const truncated = candidate?.finishReason === "MAX_TOKENS";
+            return NextResponse.json({
+              reply: truncated
+                ? `${replyText}…\n\n(Jawaban dipersingkat. Ketik "lanjutkan" untuk melihat sisanya.)`
+                : replyText,
+              model,
+            });
+          }
+          // Empty reply (e.g. safety block): try the next model
+          break;
         }
-      }
 
-      // Retry next fallback model on 404 (deprecated), 429 (quota/rate), or 503 (overload)
-      const errJson = await res.json().catch(() => null);
-      const apiMsg = errJson?.error?.message;
-      if (apiMsg) {
-        lastErrorMsg = apiMsg;
-      }
-      if (res.status !== 404 && res.status !== 429 && res.status !== 503) {
+        const apiMsg = data?.error?.message;
+        if (apiMsg) lastErrorMsg = apiMsg;
+
+        // 400 with thinkingConfig → retry this model without it
+        if (res.status === 400 && withThinkingOff) continue;
+        // Any other failure → move on to the next fallback model
+        break;
+      } catch {
+        // Network error on this attempt; move on to the next fallback model
         break;
       }
-    } catch {
-      // Network error on this attempt; try next fallback model
     }
   }
 
