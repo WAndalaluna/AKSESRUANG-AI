@@ -1,0 +1,67 @@
+@import "tailwindcss";
+
+:root {
+  --bg-page: #f5f6f2;
+  --text-main: #1c241e;
+}
+
+html {
+  font-size: 16px;
+}
+
+html[data-text-scale="besar"] {
+  font-size: 18px;
+}
+
+html[data-text-scale="ekstra"] {
+  font-size: 20px;
+}
+
+body {
+  background-color: var(--bg-page);
+  color: var(--text-main);
+  -webkit-font-smoothing: antialiased;
+}
+
+html.high-contrast body {
+  background-color: #ffffff;
+  color: #000000;
+}
+
+html.high-contrast section,
+html.high-contrast aside,
+html.high-contrast article {
+  border-color: #134e3a !important;
+}
+
+html.reduce-motion *,
+html.reduce-motion *::before,
+html.reduce-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+/* Leaflet / OpenStreetMap map styling & stacking containment */
+.leaflet-container {
+  font-family: inherit;
+  z-index: 0;
+}
+
+.aksesruang-tooltip {
+  border: 1px solid #d6dbd0;
+  border-radius: 6px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #1c241e;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+}
+
+.leaflet-control-attribution {
+  font-size: 10px;
+  background: rgba(255, 255, 255, 0.88) !important;
+  padding: 2px 6px !important;
+  border-top-left-radius: 6px;
+}
