@@ -7,6 +7,7 @@ import {
   ArrowUpDown,
   BookOpen,
   CheckCircle2,
+  CloudRain,
   Contrast,
   Eye,
   Footprints,
@@ -18,10 +19,13 @@ import {
   Map as MapIcon,
   MapPin,
   MessageSquareHeart,
+  Moon,
   Navigation,
   PlayCircle,
+  RefreshCw,
   Route,
   SlidersHorizontal,
+  Sun,
   Type,
   Umbrella,
   Users,
@@ -116,6 +120,9 @@ export function PerencanaView() {
     setSelectedNodeId,
     selectedRouteId,
     setSelectedRouteId,
+    realtimeEnv,
+    isRefreshingEnv,
+    refreshRealtimeEnv,
     a11y,
     setA11y,
     announce,
@@ -129,7 +136,7 @@ export function PerencanaView() {
   const [mapMode, setMapMode] = useState<"peta" | "daftar">("peta");
   const [detailRouteId, setDetailRouteId] = useState<
     "rute-a" | "rute-b" | null
-  >(null);
+  >("rute-a");
   const [compareBanner, setCompareBanner] = useState<string | null>(null);
 
   const selectedNode = nodes.find((n) => n.id === selectedNodeId) ?? null;
@@ -149,7 +156,11 @@ export function PerencanaView() {
       ).length;
       const statusWeight =
         status === "bisa-dilalui" ? 12 : status === "ada-hambatan" ? 5 : 0;
-      return statusWeight + matched * 4;
+      const weatherBonus =
+        realtimeEnv?.preferShadedRoute && route.features.includes("jalur-teduh")
+          ? 6
+          : 0;
+      return statusWeight + matched * 4 + weatherBonus;
     };
 
     const best =
@@ -158,7 +169,12 @@ export function PerencanaView() {
         : ROUTES[1];
 
     const bestStatusLabel = STATUS_META[computeRouteStatus(best, nodes)].label;
-    const msg = `Rekomendasi paling inklusif untuk profil ${currentProfile.shortLabel}: ${best.name} (${best.viaLabel}) — ${bestStatusLabel}.`;
+    const weatherSuffix = realtimeEnv?.isRaining
+      ? ` (diprioritaskan jalur beratap karena cuaca ${realtimeEnv.weatherLabel.toLowerCase()} di Blok M)`
+      : realtimeEnv?.isHot
+      ? ` (diprioritaskan jalur teduh karena suhu ${realtimeEnv.temperatureC}°C)`
+      : "";
+    const msg = `Rekomendasi paling inklusif untuk profil ${currentProfile.shortLabel}: ${best.name} (${best.viaLabel}) — ${bestStatusLabel}${weatherSuffix}.`;
 
     setSelectedRouteId(best.id);
     setDetailRouteId(best.id);
@@ -277,6 +293,85 @@ export function PerencanaView() {
           </button>
         </div>
       </section>
+
+      {/* Real-Time Environmental & Transit Density Feed (Open-Meteo + WIB) */}
+      {realtimeEnv && (
+        <section
+          aria-label="Pemantauan cuaca dan kepadatan real-time koridor Blok M"
+          className={`rounded-2xl border p-4 shadow-2xs ${
+            realtimeEnv.isRaining
+              ? "border-[#93C5FD] bg-[#EFF6FF]"
+              : realtimeEnv.isHot
+              ? "border-[#FCD34D] bg-[#FFFBEB]"
+              : "border-[#DCE4D8] bg-white"
+          }`}
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div
+                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                  realtimeEnv.isRaining
+                    ? "bg-[#DBEAFE] text-[#1D4ED8]"
+                    : !realtimeEnv.isDay
+                    ? "bg-[#EEF2FF] text-[#3730A3]"
+                    : "bg-[#EDF5F0] text-[#134E3A]"
+                }`}
+              >
+                {realtimeEnv.isRaining ? (
+                  <CloudRain className="h-5 w-5" aria-hidden="true" />
+                ) : !realtimeEnv.isDay ? (
+                  <Moon className="h-5 w-5" aria-hidden="true" />
+                ) : (
+                  <Sun className="h-5 w-5" aria-hidden="true" />
+                )}
+              </div>
+
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#134E3A] px-2.5 py-0.5 text-[11px] font-bold text-white">
+                    <span
+                      className="h-1.5 w-1.5 rounded-full bg-[#86EFAC]"
+                      aria-hidden="true"
+                    />
+                    LIVE · {realtimeEnv.updatedAtWib}
+                  </span>
+                  <span className="text-xs font-bold text-[#1C241E]">
+                    {realtimeEnv.weatherLabel} · {realtimeEnv.temperatureC}°C
+                  </span>
+                  <span className="rounded-full border border-[#D8DDD2] bg-white px-2.5 py-0.5 text-[11px] font-semibold text-[#3B443E]">
+                    Arus koridor: {realtimeEnv.crowdLabel}
+                  </span>
+                </div>
+
+                <p className="mt-1.5 text-sm font-bold text-[#142018]">
+                  {realtimeEnv.advisoryTitle}
+                </p>
+                {!a11y.simpleMode && (
+                  <p className="mt-0.5 text-xs leading-relaxed text-[#425046]">
+                    {realtimeEnv.advisoryDetail}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void refreshRealtimeEnv()}
+              disabled={isRefreshingEnv}
+              aria-label="Segarkan data cuaca dan kepadatan real-time"
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[#D4DDD6] bg-white px-3 py-1.5 text-xs font-bold text-[#134E3A] transition hover:border-[#134E3A] disabled:opacity-50"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${
+                  isRefreshingEnv ? "animate-spin" : ""
+                }`}
+                aria-hidden="true"
+              />
+              <span>{isRefreshingEnv ? "Memuat…" : "Segarkan"}</span>
+            </button>
+          </div>
+        </section>
+      )}
 
       {/* Main 2-Column Workspace */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -719,6 +814,7 @@ export function PerencanaView() {
             compareBanner={compareBanner}
             simpleMode={a11y.simpleMode}
             colorBlindSafe={a11y.colorBlindSafe}
+            openRampRiskNote={realtimeEnv?.openRampRiskNote ?? null}
             onOpenStatusLegend={() => setIsStatusLegendOpen(true)}
           />
         </div>

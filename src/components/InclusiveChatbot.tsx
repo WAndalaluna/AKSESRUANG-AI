@@ -118,6 +118,7 @@ export function InclusiveChatbot() {
     selectedNeeds,
     nodes,
     reports,
+    realtimeEnv,
     a11y,
     announce,
   } = useAksesRuang();
@@ -180,6 +181,10 @@ export function InclusiveChatbot() {
       )
       .join("\n");
 
+    const realtimeWeatherSummary = realtimeEnv
+      ? `- Waktu pemantauan: ${realtimeEnv.updatedAtWib}\n- Cuaca Blok M: ${realtimeEnv.weatherLabel}, suhu ${realtimeEnv.temperatureC}°C, curah hujan ${realtimeEnv.precipitationMm} mm (${realtimeEnv.isDay ? "Siang" : "Malam"} hari).\n- Kepadatan koridor: ${realtimeEnv.crowdLabel}.\n- Rekomendasi lingkungan: ${realtimeEnv.advisoryTitle} — ${realtimeEnv.advisoryDetail}`
+      : "Data cuaca live belum dimuat.";
+
     return {
       originLabel,
       destinationLabel,
@@ -189,6 +194,7 @@ export function InclusiveChatbot() {
       routesSummary,
       nodesSummary,
       activeReportsSummary: activeReports || "Tidak ada laporan hambatan baru.",
+      realtimeWeatherSummary,
     };
   }, [
     origin,
@@ -197,6 +203,7 @@ export function InclusiveChatbot() {
     selectedNeeds,
     nodes,
     reports,
+    realtimeEnv,
     a11y.simpleMode,
   ]);
 

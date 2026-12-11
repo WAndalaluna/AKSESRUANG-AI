@@ -1,6 +1,13 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+} from "react";
+import type { RealtimeContextResponse } from "@/app/api/realtime-context/route";
 import {
   AccessibilityReport,
   AccessNeedId,
@@ -77,6 +84,7 @@ interface AksesRuangContextValue {
     description: string;
     reporterName: string;
     photoDataUrl?: string;
+    aiAnalysis?: AccessibilityReport["aiAnalysis"];
   }) => void;
   moderateReport: (
     reportId: string,
@@ -89,6 +97,10 @@ interface AksesRuangContextValue {
     note: string
   ) => void;
   resetSimulationData: () => void;
+
+  realtimeEnv: RealtimeContextResponse | null;
+  isRefreshingEnv: boolean;
+  refreshRealtimeEnv: () => Promise<void>;
 
   a11y: AccessibilitySettings;
   setA11y: React.Dispatch<React.SetStateAction<AccessibilitySettings>>;
@@ -135,6 +147,9 @@ export function AksesRuangProvider({
   const [a11y, setA11y] = useState<AccessibilitySettings>(DEFAULT_A11Y);
   const [isHydrated, setIsHydrated] = useState(false);
   const [liveMessage, setLiveMessage] = useState("");
+  const [realtimeEnv, setRealtimeEnv] =
+    useState<RealtimeContextResponse | null>(null);
+  const [isRefreshingEnv, setIsRefreshingEnv] = useState(false);
 
   const [preferredCommCardId, setPreferredCommCardId] = useState<string>(
     COMMUNICATION_CARDS[0].id
@@ -148,6 +163,29 @@ export function AksesRuangProvider({
     setLiveMessage("");
     window.setTimeout(() => setLiveMessage(msg), 30);
   };
+
+  const refreshRealtimeEnv = useCallback(async () => {
+    setIsRefreshingEnv(true);
+    try {
+      const res = await fetch("/api/realtime-context", { cache: "no-store" });
+      if (res.ok) {
+        const data = (await res.json()) as RealtimeContextResponse;
+        setRealtimeEnv(data);
+      }
+    } catch {
+      // Ignore transient network failures
+    } finally {
+      setIsRefreshingEnv(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshRealtimeEnv();
+    const interval = window.setInterval(() => {
+      void refreshRealtimeEnv();
+    }, 5 * 60 * 1000);
+    return () => window.clearInterval(interval);
+  }, [refreshRealtimeEnv]);
 
   // Hydrate persisted state + respect OS accessibility preferences if unset
   useEffect(() => {
@@ -323,6 +361,7 @@ export function AksesRuangProvider({
     description,
     reporterName,
     photoDataUrl,
+    aiAnalysis,
   }) => {
     const targetNode = nodes.find((n) => n.id === nodeId);
     const nowLabel = new Date().toLocaleTimeString("id-ID", {
@@ -341,6 +380,7 @@ export function AksesRuangProvider({
       createdAt: `Hari ini, ${nowLabel}`,
       status: "menunggu",
       photoDataUrl,
+      aiAnalysis,
     };
     setReports((prev) => [newReport, ...prev]);
     announce(
@@ -498,6 +538,9 @@ export function AksesRuangProvider({
         moderateReport,
         updateNodeStatusDirect,
         resetSimulationData,
+        realtimeEnv,
+        isRefreshingEnv,
+        refreshRealtimeEnv,
         a11y,
         setA11y,
         announce,

@@ -7,6 +7,7 @@ import {
   CheckCheck,
   RotateCcw,
   ShieldCheck,
+  Sparkles,
   X,
 } from "lucide-react";
 import { useAksesRuang } from "@/context/AksesRuangContext";
@@ -238,6 +239,19 @@ export function ModeratorView() {
                     <p className="mt-2 text-sm text-[#2E3831]">
                       {rep.description}
                     </p>
+
+                    {rep.aiAnalysis && (
+                      <div className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-[#C6E2D1] bg-[#EDF7F1] px-2.5 py-1 text-[11px] font-semibold text-[#134E3A]">
+                        <Sparkles
+                          className="h-3 w-3 shrink-0"
+                          aria-hidden="true"
+                        />
+                        <span>
+                          AI Triage (Gemini Vision): {rep.aiAnalysis.summary} ·
+                          keyakinan {rep.aiAnalysis.confidence}
+                        </span>
+                      </div>
+                    )}
 
                     {rep.photoDataUrl && (
                       <div className="mt-2.5 overflow-hidden rounded-xl border border-[#E2E5DC] bg-white">

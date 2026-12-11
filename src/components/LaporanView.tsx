@@ -7,10 +7,12 @@ import {
   CheckCircle2,
   Clock,
   Flag,
+  Loader2,
   LocateFixed,
   Mic,
   MicOff,
   Send,
+  Sparkles,
   Trash2,
   XCircle,
 } from "lucide-react";
@@ -110,8 +112,14 @@ function compressImageToDataUrl(file: File): Promise<string> {
 }
 
 export function LaporanView() {
-  const { nodes, reports, submitReport, setActiveTab, selectedNodeId } =
-    useAksesRuang();
+  const {
+    nodes,
+    reports,
+    submitReport,
+    setActiveTab,
+    selectedNodeId,
+    announce,
+  } = useAksesRuang();
 
   const [nodeId, setNodeId] = useState(
     selectedNodeId || "ramp-pelataran-timur"
@@ -125,6 +133,9 @@ export function LaporanView() {
     undefined
   );
   const [photoError, setPhotoError] = useState<string | null>(null);
+  const [isAnalyzingPhoto, setIsAnalyzingPhoto] = useState(false);
+  const [aiAnalysis, setAiAnalysis] =
+    useState<AccessibilityReport["aiAnalysis"]>(undefined);
   const [gpsStatus, setGpsStatus] = useState<string | null>(null);
   const [isLocating, setIsLocating] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -188,8 +199,54 @@ export function LaporanView() {
     );
   };
 
+  const analyzePhotoWithGemini = async (dataUrl: string) => {
+    setIsAnalyzingPhoto(true);
+    setPhotoError(null);
+    const targetNode = nodes.find((n) => n.id === nodeId);
+
+    try {
+      const res = await fetch("/api/analyze-obstacle", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          imageDataUrl: dataUrl,
+          nodeName: targetNode?.name,
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        setPhotoError(
+          data?.error ||
+            "Analisis AI belum berhasil. Anda tetap dapat mengisi deskripsi manual."
+        );
+        return;
+      }
+
+      if (data.category) setCategory(data.category);
+      if (data.severity) setSeverity(data.severity);
+      if (data.description) setDescription(data.description);
+
+      const analysisObj: AccessibilityReport["aiAnalysis"] = {
+        summary: data.aiSummary || "Terdeteksi oleh Gemini Vision",
+        confidence: data.confidence || "sedang",
+      };
+      setAiAnalysis(analysisObj);
+      announce(
+        `Foto selesai dianalisis AI: ${analysisObj.summary}. Form otomatis terisi.`
+      );
+    } catch {
+      setPhotoError(
+        "Koneksi ke layanan AI Vision terputus. Silakan isi deskripsi secara manual."
+      );
+    } finally {
+      setIsAnalyzingPhoto(false);
+    }
+  };
+
   const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     setPhotoError(null);
+    setAiAnalysis(undefined);
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -201,6 +258,7 @@ export function LaporanView() {
     try {
       const compressed = await compressImageToDataUrl(file);
       setPhotoDataUrl(compressed);
+      await analyzePhotoWithGemini(compressed);
     } catch (err) {
       setPhotoError(
         err instanceof Error ? err.message : "Gagal memuat lampiran foto."
@@ -221,9 +279,11 @@ export function LaporanView() {
       description,
       reporterName,
       photoDataUrl,
+      aiAnalysis,
     });
     setDescription("");
     setPhotoDataUrl(undefined);
+    setAiAnalysis(undefined);
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
     }
@@ -433,24 +493,33 @@ export function LaporanView() {
               )}
             </div>
 
-            {/* Optional Photo Attachment */}
-            <div>
-              <label
-                htmlFor="report-photo"
-                className="block text-xs font-bold text-[#1C241E]"
-              >
-                Foto kondisi lapangan (opsional)
-              </label>
-              <div className="mt-1.5 flex flex-wrap items-center gap-2">
+            {/* 1-Tap Gemini Vision Photo Detection */}
+            <div className="rounded-xl border border-[#CFE0D5] bg-[#F4FAF6] p-3.5">
+              <div className="flex items-center justify-between gap-2">
                 <label
                   htmlFor="report-photo"
-                  className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-[#D8DDD2] bg-[#FBFBF9] px-3.5 py-2 text-xs font-semibold text-[#1C241E] transition hover:border-[#134E3A] hover:bg-[#F2F8F4]"
+                  className="flex items-center gap-1.5 text-xs font-bold text-[#134E3A]"
                 >
-                  <Camera
-                    className="h-4 w-4 text-[#134E3A]"
-                    aria-hidden="true"
-                  />
-                  <span>{photoDataUrl ? "Ganti foto" : "Lampirkan foto"}</span>
+                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                  Deteksi foto otomatis (Gemini Vision AI)
+                </label>
+              </div>
+              <p className="mt-1 text-[11px] text-[#3B4E42]">
+                Unggah/potret kondisi jalur—AI otomatis mengisi kategori, tingkat
+                bahaya, dan deskripsi tanpa perlu mengetik.
+              </p>
+
+              <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                <label
+                  htmlFor="report-photo"
+                  className="inline-flex min-h-[38px] cursor-pointer items-center gap-2 rounded-xl border border-[#134E3A] bg-white px-3.5 py-2 text-xs font-bold text-[#134E3A] transition hover:bg-[#E7F4EC]"
+                >
+                  <Camera className="h-4 w-4" aria-hidden="true" />
+                  <span>
+                    {photoDataUrl
+                      ? "Ganti foto & analisis ulang"
+                      : "Pilih / Ambil foto kondisi"}
+                  </span>
                 </label>
                 <input
                   ref={fileInputRef}
@@ -465,11 +534,12 @@ export function LaporanView() {
                     type="button"
                     onClick={() => {
                       setPhotoDataUrl(undefined);
+                      setAiAnalysis(undefined);
                       if (fileInputRef.current) {
                         fileInputRef.current.value = "";
                       }
                     }}
-                    className="inline-flex items-center gap-1 rounded-xl border border-[#E2E5DC] px-2.5 py-2 text-xs font-semibold text-[#991B1B] hover:bg-[#FEE2E2]"
+                    className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-[#E2E5DC] bg-white px-2.5 py-2 text-xs font-semibold text-[#991B1B] hover:bg-[#FEE2E2]"
                   >
                     <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                     Hapus
@@ -477,14 +547,41 @@ export function LaporanView() {
                 )}
               </div>
 
+              {isAnalyzingPhoto && (
+                <div
+                  role="status"
+                  className="mt-2.5 flex items-center gap-2 rounded-lg bg-white px-3 py-2 text-xs font-semibold text-[#134E3A]"
+                >
+                  <Loader2
+                    className="h-3.5 w-3.5 animate-spin"
+                    aria-hidden="true"
+                  />
+                  <span>Gemini Vision sedang mendeteksi hambatan di foto…</span>
+                </div>
+              )}
+
+              {aiAnalysis && !isAnalyzingPhoto && (
+                <div
+                  role="status"
+                  className="mt-2.5 rounded-lg border border-[#B8DEC7] bg-white px-3 py-2 text-xs text-[#134E3A]"
+                >
+                  <p className="font-bold">
+                    ✓ {aiAnalysis.summary}{" "}
+                    <span className="font-normal text-[#4E6155]">
+                      (Keyakinan AI: {aiAnalysis.confidence})
+                    </span>
+                  </p>
+                </div>
+              )}
+
               {photoError && (
-                <p role="alert" className="mt-1.5 text-xs text-[#991B1B]">
+                <p role="alert" className="mt-2 text-xs font-medium text-[#991B1B]">
                   {photoError}
                 </p>
               )}
 
               {photoDataUrl && (
-                <div className="mt-2.5 overflow-hidden rounded-xl border border-[#D8DDD2] bg-[#F8F9F6]">
+                <div className="mt-2.5 overflow-hidden rounded-xl border border-[#D8DDD2] bg-white">
                   <Image
                     src={photoDataUrl}
                     alt="Pratinjau foto kondisi lapangan"
@@ -596,6 +693,19 @@ export function LaporanView() {
                     <p className="mt-2.5 text-sm text-[#2E3831]">
                       {rep.description}
                     </p>
+
+                    {rep.aiAnalysis && (
+                      <div className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-[#C6E2D1] bg-[#EDF7F1] px-2.5 py-1 text-[11px] font-semibold text-[#134E3A]">
+                        <Sparkles
+                          className="h-3 w-3 shrink-0"
+                          aria-hidden="true"
+                        />
+                        <span>
+                          AI Vision: {rep.aiAnalysis.summary} (keyakinan{" "}
+                          {rep.aiAnalysis.confidence})
+                        </span>
+                      </div>
+                    )}
 
                     {rep.photoDataUrl && (
                       <div className="mt-2.5 overflow-hidden rounded-xl border border-[#E2E5DC] bg-white">

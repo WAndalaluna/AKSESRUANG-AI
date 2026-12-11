@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  CloudRain,
   HelpCircle,
   Sparkles,
   Square,
@@ -115,7 +116,8 @@ function buildRouteSpeechText(
   orderedNodes: CorridorNode[],
   shortNote: string,
   selectedNeeds: AccessNeedId[],
-  simpleMode: boolean
+  simpleMode: boolean,
+  weatherWarning: string | null
 ): string {
   const segmentCount = Math.max(1, orderedNodes.length - 1);
   const statusLabel = STATUS_META[status].label;
@@ -136,6 +138,7 @@ function buildRouteSpeechText(
     return [
       `${route.name}, ${route.viaLabel}.`,
       `Status: ${statusLabel}. Waktu ${route.durationMinutes} menit, jarak ${route.distanceMeters} meter.`,
+      weatherWarning || "",
       needsSentence,
       `Langkah singkat: ${route.simpleSteps.join(" ")}`,
     ]
@@ -155,6 +158,7 @@ function buildRouteSpeechText(
     `Status jalur saat ini: ${statusLabel}.`,
     `Perkiraan waktu tempuh ${route.durationMinutes} menit dengan jarak ${route.distanceMeters} meter melalui ${segmentCount} ruas perjalanan.`,
     shortNote,
+    weatherWarning || "",
     needsSentence,
     `Urutan perjalanan: ${stepsSentence}`,
   ]
@@ -173,6 +177,7 @@ interface RouteOptionsSectionProps {
   compareBanner: string | null;
   simpleMode: boolean;
   colorBlindSafe: boolean;
+  openRampRiskNote?: string | null;
   onOpenStatusLegend: () => void;
 }
 
@@ -187,6 +192,7 @@ export function RouteOptionsSection({
   compareBanner,
   simpleMode,
   colorBlindSafe,
+  openRampRiskNote = null,
   onOpenStatusLegend,
 }: RouteOptionsSectionProps) {
   const [speakingRouteId, setSpeakingRouteId] = useState<
@@ -229,13 +235,19 @@ export function RouteOptionsSection({
 
     synth.cancel();
 
+    const weatherWarn =
+      !route.features.includes("jalur-teduh") && openRampRiskNote
+        ? openRampRiskNote
+        : null;
+
     const text = buildRouteSpeechText(
       route,
       status,
       orderedNodes,
       shortNote,
       selectedNeeds,
-      simpleMode
+      simpleMode,
+      weatherWarn
     );
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = "id-ID";
@@ -339,24 +351,37 @@ export function RouteOptionsSection({
             ? [...route.simpleSteps].reverse()
             : route.simpleSteps;
 
+          const selectedBorderClass = colorBlindSafe
+            ? route.code === "A"
+              ? "border-[#0072B2] ring-2 ring-[#0072B2]/20 shadow-xs"
+              : "border-[#D55E00] ring-2 ring-[#D55E00]/20 shadow-xs"
+            : route.code === "A"
+            ? "border-[#216B4E] ring-2 ring-[#216B4E]/15 shadow-xs"
+            : "border-[#6A56B8] ring-2 ring-[#6A56B8]/15 shadow-xs";
+
+          const handleCardActivate = () => {
+            onSelectRoute(route.id);
+            onToggleDetailRoute(route.id);
+          };
+
           return (
             <article
               key={route.id}
               tabIndex={0}
               aria-label={`${route.name}, ${route.viaLabel}, ${STATUS_META[status].label}, ${route.durationMinutes} menit, ${route.distanceMeters} meter`}
-              onClick={() => onSelectRoute(route.id)}
+              onClick={handleCardActivate}
               onKeyDown={(e) => {
                 if (
                   e.target === e.currentTarget &&
                   (e.key === "Enter" || e.key === " ")
                 ) {
                   e.preventDefault();
-                  onSelectRoute(route.id);
+                  handleCardActivate();
                 }
               }}
               className={`flex cursor-pointer flex-col justify-between rounded-2xl border bg-white p-5 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#134E3A] ${
                 isSelected
-                  ? "border-[#216B4E] ring-2 ring-[#216B4E]/15 shadow-xs"
+                  ? selectedBorderClass
                   : "border-[#CFD6C9] hover:border-[#9EB0A4]"
               }`}
             >
@@ -417,6 +442,17 @@ export function RouteOptionsSection({
                 ) : (
                   <p className="mt-3 text-sm leading-relaxed text-[#3B463F]">
                     {shortNote}
+                  </p>
+                )}
+
+                {/* Real-Time Open-Corridor Weather Risk Pill */}
+                {!route.features.includes("jalur-teduh") && openRampRiskNote && (
+                  <p className="mt-2.5 flex items-start gap-1.5 rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] px-3 py-2 text-xs font-semibold text-[#1E40AF]">
+                    <CloudRain
+                      className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span>{openRampRiskNote}</span>
                   </p>
                 )}
 

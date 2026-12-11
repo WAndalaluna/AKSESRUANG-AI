@@ -68,6 +68,10 @@ export interface AccessibilityReport {
   status: ReportStatus;
   moderatorNote?: string;
   photoDataUrl?: string;
+  aiAnalysis?: {
+    summary: string;
+    confidence: "tinggi" | "sedang" | "rendah";
+  };
 }
 
 export interface CommunicationCard {

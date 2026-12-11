@@ -15,14 +15,16 @@ Proyek ini dikembangkan oleh **Kelompok 44 · AI4SDGs Lab Indonesia (2026)** unt
 - **Suara penjelasan berbahasa Indonesia (`id-ID`)**: Pembacaan audio otomatis berbasis *Web Speech API* pada kartu rute dan panel rincian ruas (menyesuaikan mode ringkas jika *Bahasa Sederhana* aktif).
 - **Kartu komunikasi inklusif dua arah**: Dilengkapi tombol **Bacakan pesan** (TTS), **Dikte suara** (Speech-to-Text), mode **Perbesar layar baca**, serta **kolom balasan tertulis petugas** untuk interaksi dua arah ramah Teman Tuli.
 - **Direktori Fasilitas Ramah Disabilitas**: Ringkasan fasilitas inklusif koridor Blok M (Lift Braille/Audio/Visual, Toilet Aksesibel Taman Literasi, Pelican Crossing Audio-Visual, dan Pos Petugas).
+- **Pemantauan Cuaca Mikro & Kepadatan Real-Time (`Open-Meteo API`)**: Mengambil cuaca *live* koordinat Blok M (`-6.2435, 106.8007`) serta arus jam komuter transit WIB untuk memprioritaskan selasar beratap (Rute A) secara otomatis saat hujan/terik dan memberi peringatan risiko ramp terbuka licin.
 
 ### 2. Peta Koridor OpenStreetMap & Mode Daftar
 - **Peta interaktif OpenStreetMap**: Menggunakan **Leaflet** & **React-Leaflet** dengan koordinat lokasi nyata serta geometri jalur jalan kaki dari data OpenStreetMap (OSRM *foot profile*).
 - **8 simpul fasilitas & segmen interaktif**: Klik titik pada peta untuk melihat deskripsi fasilitas, catatan kondisi terkini, ketersediaan fitur akses, serta penanda dinamis **Awal** dan **Tujuan** yang mengikuti pertukaran arah perjalanan.
 - **Mode Daftar**: Tampilan tekstual terstruktur dari seluruh titik koridor yang ramah pembaca layar (*screen reader*) dan navigasi papan ketik.
 
-### 3. Laporan Kondisi Akses (`#laporan`)
-- **Formulir laporan inklusif**: Dilengkapi **Dikte suara (tanpa ketik)** berbasis *Web Speech Recognition* (`id-ID`) bagi pengguna dengan keterbatasan motorik/penglihatan, deteksi **Titik terdekat (GPS)**, serta **lampiran foto kondisi lapangan**.
+### 3. Laporan Kondisi Akses & Deteksi Gemini Vision (`#laporan`)
+- **Deteksi Foto Hambatan Otomatis (*Gemini Vision AI*)**: Cukup unggah/potret 1 foto kondisi jalur—sistem Computer Vision (`/api/analyze-obstacle`) otomatis mengenali jenis hambatan, memilih kategori, menentukan tingkat bahaya, mengisi draf deskripsi, dan memberi label *AI Triage* untuk Moderator.
+- **Formulir laporan inklusif**: Dilengkapi **Dikte suara (tanpa ketik)** berbasis *Web Speech Recognition* (`id-ID`) bagi pengguna dengan keterbatasan motorik/penglihatan, serta deteksi **Titik terdekat (GPS)**.
 - **Riwayat & filter laporan**: Menampilkan daftar laporan warga lengkap dengan foto lampiran, status verifikasi (*Menunggu*, *Disetujui*, *Selesai*), serta catatan moderator.
 
 ### 4. Panel Moderator (`#moderator`)
